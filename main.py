@@ -23,6 +23,18 @@ def gate(text):
         return False
     if not 1 <= len(text) <= MAX_CHARS:
         return False
+    # Reject control characters (incl. tabs) — entry must be plain text.
+    if any(ord(ch) < 32 for ch in text):
+        return False
+    # Reject runs of 2+ consecutive whitespace chars inside the line:
+    # a real one-liner has single spaces only; padded/whitespace-only
+    # segments must not slip through.
+    if "  " in text:
+        return False
+    # Explicit UTF-8 byte-length check: the file is read back as UTF-8,
+    # so the encoded size must stay within the char budget's byte bound.
+    if len(text.encode("utf-8")) > MAX_CHARS * 4:
+        return False
     return True
 
 
@@ -34,10 +46,22 @@ def emit(text, out_path="/output/entry.txt"):
 
 def confirm(out_path="/output/entry.txt"):
     """Read the written file back and re-check it against the gate."""
+    if not os.path.exists(out_path):
+        raise FileNotFoundError(
+            "confirm failed: %s was not created by emit()" % out_path
+        )
     with open(out_path, "r", encoding="utf-8") as f:
         back = f.read()
-    assert back == ENTRY, "round-trip mismatch"
-    assert gate(back), "gate failed on read-back"
+    if back != ENTRY:
+        raise AssertionError(
+            "round-trip mismatch: read back %d chars, expected %d chars"
+            % (len(back), len(ENTRY))
+        )
+    if not gate(back):
+        raise AssertionError(
+            "gate failed on read-back: %d chars, %d UTF-8 bytes"
+            % (len(back), len(back.encode("utf-8")))
+        )
     return back
 
 
